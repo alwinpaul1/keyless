@@ -15,8 +15,10 @@ import android.graphics.Region
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
 import android.os.SystemClock
 import android.util.Log
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityWindowInfo
@@ -56,7 +58,10 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     private var silenced = false
     private var loudest = 0f
 
-    private val look = Runnable { look() }
+    private val look = Runnable { look(ended = false) }
+    private val lookAtEnd = Runnable { look(ended = true) }
+    private var movingSince = 0L
+    private val keyboardHeights = HashMap<Pair<String?, Int>, Int>()
     private val tick = object : Runnable {
         override fun run() {
             if (state != State.LISTENING) return
@@ -81,6 +86,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         running = this
         registerReceiver(screen, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         })
         Bus.add(changed)
@@ -126,19 +132,33 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
 
     /** Looks now-ish, and again once the keyboard's slide has ended. */
     private fun lookSoon() {
-        main.removeCallbacks(look)
-        main.postDelayed(look, 60)
-        main.postDelayed(look, 350)
+        if (!main.hasCallbacks(look)) main.postDelayed(look, 60)
+        val now = SystemClock.uptimeMillis()
+        if (!main.hasCallbacks(lookAtEnd)) movingSince = now
+        main.removeCallbacks(lookAtEnd)
+        main.postAtTime(lookAtEnd, minOf(now + 350, movingSince + 1000))
     }
 
-    private fun look() {
+    private fun look(ended: Boolean) {
         if (running !== this) return
-        val top = keyboardTop()
-        bubble.keyboardTop = top
-        if (state != State.IDLE) return
-        val show = top != null && Settings.enabled && !getSystemService(KeyguardManager::class.java).isKeyguardLocked && mayType()
-        if (show && !bubble.showing) Speech.warm()
-        if (show) bubble.idle() else bubble.hide()
+        val topNow = keyboardTop()
+        val top = topNow?.let { finalTop(it, ended) }
+        val seen = getSystemService(PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val show = top != null && Settings.enabled && seen && mayType()
+        if (state == State.IDLE && !show) {
+            if (seen) bubble.hide() else bubble.close()
+        }
+        if (topNow == null || top != null) bubble.keyboardTop = top
+        if (state != State.IDLE || !show) return
+        if (!bubble.showing) Speech.warm()
+        bubble.idle()
+    }
+
+    private fun finalTop(top: Int, ended: Boolean): Int? {
+        val screen = getSystemService(WindowManager::class.java).currentWindowMetrics.bounds.height()
+        val place = appInFront() to screen
+        if (ended) keyboardHeights[place] = screen - top
+        return keyboardHeights[place]?.let { screen - it } ?: bubble.keyboardTop.takeIf { bubble.showing }
     }
 
     /** The top edge of an open on-screen keyboard. */
@@ -285,7 +305,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     private fun settle() {
         state = State.IDLE
         bubble.settle()
-        look()
+        look(ended = false)
     }
 
     private fun notice(text: String, action: String? = null, run: () -> Unit = {}) {
