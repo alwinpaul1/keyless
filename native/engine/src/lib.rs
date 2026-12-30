@@ -15,6 +15,8 @@ const VAD_CHUNK: usize = 512;
 const VOICE: (f32, f32) = (0.5, 0.35);
 const SOFT_VOICE: (f32, f32) = (0.10, 0.06);
 const MIN_SPEECH: usize = SAMPLE_RATE as usize / 5;
+const ENDING: usize = SAMPLE_RATE as usize * 6 / 10;
+const MISSED_AFTER: f32 = 0.5;
 const BLIP_GAP: usize = SAMPLE_RATE as usize * 3 / 10;
 
 pub struct Engine {
@@ -59,9 +61,9 @@ impl Engine {
         Ok(Dictation {
             full,
             live,
-            text: String::new(),
-            shown: String::new(),
-            open: String::new(),
+            words: Vec::new(),
+            shown: Vec::new(),
+            open: Vec::new(),
             samples: 0,
             pause: Pause::new(voice_levels(lang)),
             vad: Arc::clone(&self.vad),
@@ -75,9 +77,9 @@ impl Engine {
 pub struct Dictation {
     full: Transcription<'static>,
     live: Option<Session<'static>>,
-    text: String,
-    shown: String,
-    open: String,
+    words: Vec<Word>,
+    shown: Vec<Word>,
+    open: Vec<Word>,
     samples: usize,
     pause: Pause,
     vad: Arc<Vad>,
@@ -149,50 +151,48 @@ impl Dictation {
         self.pause.hear(&self.vad, pcm);
         self.full.push(pcm);
         while let Some(ws) = self.full.next() {
-            append(&ws, &mut self.text);
+            self.words.extend(ws);
         }
         if let Some(s) = &mut self.live {
-            for e in s.push(pcm) {
-                match e {
-                    Event::Commit(ws) => {
-                        append(&ws, &mut self.shown);
-                        self.open.clear();
-                    }
-                    Event::Replace(ws) => {
-                        self.shown.clear();
-                        append(&ws, &mut self.shown);
-                    }
-                    Event::Partial { open, tail } => {
-                        self.open.clear();
-                        append(&open, &mut self.open);
-                        append(&tail, &mut self.open);
-                    }
-                    Event::Eou { .. } => {}
+            let events = s.push(pcm);
+            self.show(events);
+        }
+    }
+
+    fn show(&mut self, events: Vec<Event>) {
+        for e in events {
+            match e {
+                Event::Commit(ws) => {
+                    self.shown.extend(ws);
+                    self.open.clear();
                 }
+                Event::Replace(ws) => self.shown = ws,
+                Event::Partial { open, tail } => {
+                    self.open = open;
+                    self.open.extend(tail);
+                }
+                Event::Eou { .. } => {}
             }
         }
     }
 
     /// What has been heard so far, for display only.
     pub fn preview(&self) -> String {
-        if self.live.is_none() {
-            return self.text.clone();
-        }
-        match (self.shown.is_empty(), self.open.is_empty()) {
-            (_, true) => self.shown.clone(),
-            (true, _) => self.open.clone(),
-            _ => format!("{} {}", self.shown, self.open),
-        }
+        if self.live.is_none() { text(&self.words) } else { text(self.shown.iter().chain(&self.open)) }
     }
 
     /// Ends the recording and returns the whole text.
     pub fn finish(mut self) -> String {
-        self.live = None;
+        self.full.push(&[0.0; ENDING]);
         self.full.finish();
         while let Some(ws) = self.full.next() {
-            append(&ws, &mut self.text);
+            self.words.extend(ws);
         }
-        std::mem::take(&mut self.text).trim().to_string()
+        self.shown.append(&mut self.open);
+        if self.pause.spoken < MIN_SPEECH {
+            self.shown.clear();
+        }
+        text(with_missed_ending(&self.words, &self.shown))
     }
 
     pub fn quiet(&self) -> f32 {
@@ -204,8 +204,19 @@ impl Dictation {
     }
 }
 
+fn with_missed_ending<'a>(full: &'a [Word], live: &'a [Word]) -> impl Iterator<Item = &'a Word> {
+    let from = full.last().map_or(0.0, |w| w.end + MISSED_AFTER);
+    full.iter().chain(live.iter().filter(move |w| w.start >= from))
+}
+
+fn text<'a>(words: impl IntoIterator<Item = &'a Word>) -> String {
+    let mut out = String::new();
+    append(words, &mut out);
+    out.trim().to_string()
+}
+
 /// Words with their spaces. A line break stands alone: no spaces around it.
-fn append(ws: &[Word], out: &mut String) {
+fn append<'a>(ws: impl IntoIterator<Item = &'a Word>, out: &mut String) {
     for w in ws {
         let broken = w.text.starts_with('\n') || out.ends_with('\n');
         if !out.is_empty() && !w.join && !broken {
@@ -255,6 +266,18 @@ mod tests {
             }
         }
         pause.seconds()
+    }
+
+    fn said(words: &[(&str, f32)]) -> Vec<Word> {
+        words.iter().map(|&(text, start)| Word { start, end: start + 0.3, ..w(text, false) }).collect()
+    }
+
+    #[test]
+    fn a_short_sentence_on_screen_is_not_lost_at_the_end() {
+        let live = said(&[("Send", 0.4), ("it.", 0.8), ("Thanks.", 2.5)]);
+        assert_eq!(text(with_missed_ending(&[], &live)), "Send it. Thanks.");
+        assert_eq!(text(with_missed_ending(&said(&[("Sent", 0.4), ("it.", 0.8)]), &live)), "Sent it. Thanks.");
+        assert_eq!(text(with_missed_ending(&said(&[("Sent", 0.4), ("it.", 0.8), ("Thank", 2.4)]), &live)), "Sent it. Thank");
     }
 
     #[test]

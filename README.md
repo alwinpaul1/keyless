@@ -113,7 +113,7 @@ The repository secrets are `KEYLESS_KEYSTORE_BASE64`, `KEYLESS_KEYSTORE_PASSWORD
   text. When neither works, the text goes to the clipboard and the button says so. It is in the app's history too.
 - **Hidden** for passwords, numbers, phone numbers and dates, and on the lock screen.
 - **Transcription** runs sentence by sentence while you talk, so little is left to do at the end. The words shown while
-  you speak come from a second, rougher pass and are never what gets typed.
+  you speak come from a second, rougher pass. They are typed only when the first one misses a short sentence.
 - **Languages:** the English pack is in the app; the rest are downloaded from a pinned Hugging Face revision and checked
   against `packs.json`. With several languages chosen, the first four seconds or so decide which one is spoken.
 
