@@ -87,6 +87,28 @@ void main() {
     expect(find.text('Try it'), findsOneWidget);
   });
 
+  testWidgets('accessibility settings open only after agreeing', (t) async {
+    phone.settings['setupDone'] = false;
+    phone.status['accessibility'] = phone.status['running'] = false;
+    await open(t);
+    Future<void> ask(String answer) async {
+      final button = find.widgetWithText(FilledButton, 'Open settings').first;
+      await t.ensureVisible(button);
+      await t.pumpAndSettle();
+      await t.tap(button);
+      await t.pumpAndSettle();
+      expect(find.textContaining('AccessibilityService API'), findsOneWidget);
+      expect(phone.calls, isNot(contains('openAccessibility')));
+      await t.tap(find.text(answer));
+      await t.pumpAndSettle();
+    }
+
+    await ask('Not now');
+    expect(phone.calls, isNot(contains('openAccessibility')));
+    await ask('Agree');
+    expect(phone.calls, contains('openAccessibility'));
+  });
+
   testWidgets('home says what is missing', (t) async {
     phone.status['running'] = false;
     await open(t);
@@ -150,6 +172,13 @@ void main() {
     phone.settings['setupDone'] = false;
     phone.status.updateAll((_, _) => false);
     await open(t, textScale: 2);
+    await t.scrollUntilVisible(find.byIcon(Icons.keyboard_alt_outlined), 200, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.text('Open settings').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Open settings').first);
+    await t.pumpAndSettle();
+    await t.tap(find.text('Not now'));
+    await t.pumpAndSettle();
     phone.settings['setupDone'] = true;
     phone.send('settings');
     await t.pumpAndSettle();

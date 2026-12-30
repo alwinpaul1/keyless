@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../device.dart';
 import '../theme.dart';
+import 'disclosure.dart';
 
 /// The permissions, one after the other, each with its reason.
 class SetupScreen extends StatelessWidget {
@@ -78,10 +79,11 @@ class SetupSteps extends StatelessWidget {
             title: 'Accessibility',
             body: stuck
                 ? 'It is switched on, but Android has stopped it. Switch Keyless off and on again.'
-                : 'Lets Keyless notice your keyboard opening, show its button, and type for you. It does not read your screen and stays away from passwords.',
+                : 'Lets Keyless notice your keyboard opening, show its button, and type for you. It stays away from passwords.',
             done: s.accessibility && !stuck,
             action: 'Open settings',
-            onTap: device.openAccessibility,
+            // Switched on but stopped: they have agreed already.
+            onTap: stuck ? device.openAccessibility : () => askAccessibility(context, device),
             extra: s.accessibility ? null : _Greyed(device),
           ),
         if (!onlyMissing)
