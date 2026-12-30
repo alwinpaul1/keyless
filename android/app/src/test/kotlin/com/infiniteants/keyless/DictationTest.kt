@@ -27,6 +27,15 @@ abstract class DictationTest {
         Settings.init(app)
         Packs.init(app)
         Speech.init(app)
+        lastDictationWasIn("en")
+    }
+
+    protected fun lastDictationWasIn(lang: String) {
+        val t = take(lang, if (lang == "uk") "en" else "uk")
+        t.say(lang, 5)
+        t.end()
+        FakeEngine.reset()
+        shown.clear()
     }
 
     protected fun take(vararg languages: String): Speech.Take {
@@ -42,11 +51,13 @@ abstract class DictationTest {
 
     protected fun Speech.Take.end(): String? {
         var text: String? = null
-        Speech.end(this) { text = it?.text }
+        Speech.end(this) { text = it?.clean(false) }
         settle()
         assertEquals("dictations left open", 0, FakeEngine.running)
         return text
     }
+
+    protected fun words(lang: String, n: Int) = List(n) { lang }.joinToString(" ")
 
     protected fun whileThePhoneIsBusy(record: () -> Unit) {
         busy = true

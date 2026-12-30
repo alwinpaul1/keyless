@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use tinyasr::lid::Mode;
 use tinyasr::{Event, Models, Options, SAMPLE_RATE, Session, Transcription, Vad, VadState, Word};
 
 #[cfg(target_os = "android")]
@@ -184,6 +185,10 @@ impl Dictation {
     /// Ends the recording and returns the whole text.
     pub fn finish(mut self) -> String {
         self.full.push(&[0.0; ENDING]);
+        self.finish_at(f32::INFINITY)
+    }
+
+    pub fn finish_at(mut self, seconds: f32) -> String {
         self.full.finish();
         while let Some(ws) = self.full.next() {
             self.words.extend(ws);
@@ -192,11 +197,15 @@ impl Dictation {
         if self.pause.spoken < MIN_SPEECH {
             self.shown.clear();
         }
-        text(with_missed_ending(&self.words, &self.shown))
+        text(with_missed_ending(&self.words, &self.shown).filter(|w| w.start < seconds))
     }
 
     pub fn quiet(&self) -> f32 {
         self.pause.seconds()
+    }
+
+    pub fn spoken(&self) -> f32 {
+        self.pause.spoken as f32 / SAMPLE_RATE as f32
     }
 
     pub fn seconds(&self) -> f32 {
@@ -238,9 +247,24 @@ impl Detector {
         Ok(Detector(m))
     }
 
-    pub fn detect(&self, pcm: &[f32], candidates: &[&str]) -> Option<(String, f32)> {
-        self.0.detect(pcm, candidates)
+    pub fn detect(&self, pcm: &[f32], candidates: &[&str], current: &str) -> Option<(String, f32, f32)> {
+        let m = &self.0;
+        let speech = m.speech(pcm);
+        let speech = speech.as_deref().unwrap_or(pcm);
+        if speech.is_empty() {
+            return None;
+        }
+        let probs = m.restrict(&m.predict_parallel(speech, Mode::Fast), candidates);
+        let of = |code: &str| m.languages().iter().zip(&probs).filter(|(l, _)| same_spoken_language(l, code)).map(|(_, &p)| p).reduce(f32::max);
+        let (lang, p) = candidates.iter().filter_map(|c| Some((*c, of(c)?))).reduce(|a, b| if b.1 > a.1 { b } else { a })?;
+        let rival = if same_spoken_language(lang, current) { 0.0 } else { of(current).unwrap_or(0.0) };
+        Some((lang.to_string(), p, p / (p + rival).max(f32::MIN_POSITIVE)))
     }
+}
+
+fn same_spoken_language(a: &str, b: &str) -> bool {
+    let base = |s: &str| s.split('-').next().unwrap_or("").to_ascii_lowercase();
+    a.eq_ignore_ascii_case(b) || (base(a) == base(b) && (!a.contains('-') || !b.contains('-')))
 }
 
 #[cfg(test)]
@@ -278,6 +302,12 @@ mod tests {
         assert_eq!(text(with_missed_ending(&[], &live)), "Send it. Thanks.");
         assert_eq!(text(with_missed_ending(&said(&[("Sent", 0.4), ("it.", 0.8)]), &live)), "Sent it. Thanks.");
         assert_eq!(text(with_missed_ending(&said(&[("Sent", 0.4), ("it.", 0.8), ("Thank", 2.4)]), &live)), "Sent it. Thank");
+    }
+
+    #[test]
+    fn spoken_languages_and_their_codes() {
+        assert!(same_spoken_language("hi", "hi-Deva") && same_spoken_language("ku-Sorani", "ku") && same_spoken_language("en", "EN"));
+        assert!(!same_spoken_language("ku-Sorani", "ku-Kurmanji") && !same_spoken_language("hi", "mr-Deva"));
     }
 
     #[test]

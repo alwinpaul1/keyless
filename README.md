@@ -115,7 +115,8 @@ The repository secrets are `KEYLESS_KEYSTORE_BASE64`, `KEYLESS_KEYSTORE_PASSWORD
 - **Transcription** runs sentence by sentence while you talk, so little is left to do at the end. The words shown while
   you speak come from a second, rougher pass. They are typed only when the first one misses a short sentence.
 - **Languages:** the English pack is in the app; the rest are downloaded from a pinned Hugging Face revision and checked
-  against `packs.json`. With several languages chosen, the first four seconds or so decide which one is spoken.
+  against `packs.json`. With several languages chosen, the language is picked in the first seconds of each
+  sentence, so you can change language after a short pause.
 
 ## Licence
 

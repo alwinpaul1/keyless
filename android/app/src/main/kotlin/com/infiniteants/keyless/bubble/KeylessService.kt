@@ -26,7 +26,6 @@ import com.infiniteants.keyless.MainActivity
 import com.infiniteants.keyless.data.Bus
 import com.infiniteants.keyless.data.History
 import com.infiniteants.keyless.data.Settings
-import com.infiniteants.keyless.speech.Polish
 import com.infiniteants.keyless.speech.Recorder
 import com.infiniteants.keyless.speech.Speech
 
@@ -258,7 +257,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         Speech.end(t) { r ->
             if (running !== this) return@end
             if (r == null) return@end notice("Something went wrong. Try again.")
-            val text = Polish.clean(r.text, r.lang, Settings.removeFillers)
+            val text = r.clean(Settings.removeFillers)
             if (text.isEmpty()) {
                 return@end notice(if (silenced) "Another app was using the microphone" else if (loudest == 0f) "The microphone was silent" else "Didn't catch that")
             }
