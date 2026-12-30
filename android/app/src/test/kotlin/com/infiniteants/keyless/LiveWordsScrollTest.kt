@@ -25,7 +25,7 @@ class LiveWordsScrollTest {
     }
 
     private object Nobody : Bubble.Listener {
-        override fun onStart() = true
+        override fun onStart(held: Boolean) = true
         override fun onDone() = Unit
         override fun onCancel() = Unit
     }

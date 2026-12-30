@@ -35,7 +35,7 @@ import kotlin.math.roundToInt
 class Bubble(private val service: AccessibilityService, private val listener: Listener) {
     interface Listener {
         /** Returns whether it is listening now. */
-        fun onStart(): Boolean
+        fun onStart(held: Boolean): Boolean
         fun onDone()
         fun onCancel()
     }
@@ -148,7 +148,7 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
         // As wide as what is in it, so the preview card growing does not move the buttons.
         root.addView(stage, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT))
 
-        mic.setOnClickListener { listener.onStart() } // for screen readers; fingers go through Root
+        mic.setOnClickListener { listener.onStart(held = false) } // for screen readers; fingers go through Root
         cancel.setOnClickListener { tick(); listener.onCancel() }
         done.setOnClickListener { tick(); listener.onDone() }
         noticeRow.setOnClickListener { onNoticeTap() }
@@ -350,7 +350,7 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
         private val hold = Runnable {
             if (touching && !dragging) {
                 mic.animate().scaleX(1f).scaleY(1f).setDuration(80).start()
-                holding = listener.onStart()
+                holding = listener.onStart(held = true)
             }
         }
 
@@ -396,7 +396,7 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
                     when {
                         dragging -> drop()
                         holding -> listener.onDone()
-                        e.actionMasked == MotionEvent.ACTION_UP && quick && resting -> listener.onStart()
+                        e.actionMasked == MotionEvent.ACTION_UP && quick && resting -> listener.onStart(held = false)
                     }
                     dragging = false
                     holding = false

@@ -126,6 +126,11 @@ pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_push(mut env:
     })
 }
 
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_quiet(mut env: JNIEnv, _: JClass, dictation: jlong) -> jfloat {
+    guard(&mut env, 0.0, |_| Ok(unsafe { at::<Dictation>(dictation) }?.quiet()))
+}
+
 /// Ends and frees the dictation; returns its text.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_finish(mut env: JNIEnv, _: JClass, dictation: jlong) -> jstring {

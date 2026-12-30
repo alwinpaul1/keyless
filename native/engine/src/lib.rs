@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use tinyasr::{Event, Models, Options, SAMPLE_RATE, Session, Transcription, Word};
+use tinyasr::{Event, Models, Options, SAMPLE_RATE, Session, Transcription, Vad, VadState, Word};
 
 #[cfg(target_os = "android")]
 mod android;
@@ -11,9 +11,15 @@ mod android;
 const WORD_SCORE: f32 = 1.5;
 /// tinyasr drops phrases past this many.
 const MAX_WORDS: usize = 64;
+const VAD_CHUNK: usize = 512;
+const VOICE: (f32, f32) = (0.5, 0.35);
+const SOFT_VOICE: (f32, f32) = (0.10, 0.06);
+const MIN_SPEECH: usize = SAMPLE_RATE as usize / 5;
+const BLIP_GAP: usize = SAMPLE_RATE as usize * 3 / 10;
 
 pub struct Engine {
     models: Arc<Models>,
+    vad: Arc<Vad>,
 }
 
 impl Engine {
@@ -24,7 +30,8 @@ impl Engine {
             let _ = m.set_para_file(Some(p.as_ref()));
         }
         m.set_threads(threads.max(1));
-        Ok(Engine { models: Arc::new(m) })
+        let vad = Vad::from_onnx(&std::fs::read(vad).map_err(|e| e.to_string())?)?;
+        Ok(Engine { models: Arc::new(m), vad: Arc::new(vad) })
     }
 
     pub fn langs(&self) -> Vec<String> {
@@ -49,7 +56,17 @@ impl Engine {
         } else {
             None
         };
-        Ok(Dictation { full, live, text: String::new(), shown: String::new(), open: String::new(), samples: 0, _models: models })
+        Ok(Dictation {
+            full,
+            live,
+            text: String::new(),
+            shown: String::new(),
+            open: String::new(),
+            samples: 0,
+            pause: Pause::new(voice_levels(lang)),
+            vad: Arc::clone(&self.vad),
+            _models: models,
+        })
     }
 }
 
@@ -62,13 +79,74 @@ pub struct Dictation {
     shown: String,
     open: String,
     samples: usize,
+    pause: Pause,
+    vad: Arc<Vad>,
     _models: Arc<Models>,
+}
+
+fn voice_levels(lang: &str) -> (f32, f32) {
+    if lang.split('-').next() == Some("ar") { SOFT_VOICE } else { VOICE }
+}
+
+#[derive(Default)]
+struct Pause {
+    on: f32,
+    off: f32,
+    state: VadState,
+    waiting: Vec<f32>,
+    voiced: bool,
+    burst: usize,
+    gap: usize,
+    spoken: usize,
+    quiet: usize,
+}
+
+impl Pause {
+    fn new((on, off): (f32, f32)) -> Pause {
+        Pause { on, off, ..Pause::default() }
+    }
+
+    fn hear(&mut self, vad: &Vad, pcm: &[f32]) {
+        self.waiting.extend_from_slice(pcm);
+        let whole = self.waiting.len() / VAD_CHUNK * VAD_CHUNK;
+        let ready: Vec<f32> = self.waiting.drain(..whole).collect();
+        for chunk in ready.chunks_exact(VAD_CHUNK) {
+            let p = vad.chunk(&mut self.state, chunk);
+            self.note(p);
+        }
+    }
+
+    fn note(&mut self, p: f32) {
+        self.voiced = p > self.on || (self.voiced && p > self.off);
+        if self.voiced {
+            self.burst += VAD_CHUNK;
+            self.spoken += VAD_CHUNK;
+            self.gap = 0;
+            if self.burst >= MIN_SPEECH {
+                self.quiet = 0;
+            }
+        } else {
+            self.gap += VAD_CHUNK;
+            self.quiet += VAD_CHUNK;
+        }
+        if self.gap > BLIP_GAP {
+            self.burst = 0;
+            if self.spoken < MIN_SPEECH {
+                self.spoken = 0;
+            }
+        }
+    }
+
+    fn seconds(&self) -> f32 {
+        self.quiet as f32 / SAMPLE_RATE as f32
+    }
 }
 
 impl Dictation {
     /// Hears more audio (16 kHz mono).
     pub fn push(&mut self, pcm: &[f32]) {
         self.samples += pcm.len();
+        self.pause.hear(&self.vad, pcm);
         self.full.push(pcm);
         while let Some(ws) = self.full.next() {
             append(&ws, &mut self.text);
@@ -117,6 +195,10 @@ impl Dictation {
         std::mem::take(&mut self.text).trim().to_string()
     }
 
+    pub fn quiet(&self) -> f32 {
+        self.pause.seconds()
+    }
+
     pub fn seconds(&self) -> f32 {
         self.samples as f32 / SAMPLE_RATE as f32
     }
@@ -156,6 +238,55 @@ mod tests {
 
     fn w(text: &str, join: bool) -> Word {
         Word { text: text.into(), start: 0.0, end: 0.0, join }
+    }
+
+    const TALK: f32 = 0.9;
+    const HUSH: f32 = 0.1;
+
+    fn quiet_after(steps: &[(f32, f32)]) -> f32 {
+        quiet_after_in("en", steps)
+    }
+
+    fn quiet_after_in(lang: &str, steps: &[(f32, f32)]) -> f32 {
+        let mut pause = Pause::new(voice_levels(lang));
+        for &(probability, seconds) in steps {
+            for _ in 0..(seconds * SAMPLE_RATE as f32) as usize / VAD_CHUNK {
+                pause.note(probability);
+            }
+        }
+        pause.seconds()
+    }
+
+    #[test]
+    fn quiet_counts_from_the_last_word() {
+        assert!((quiet_after(&[(TALK, 1.0), (HUSH, 3.1)]) - 3.0).abs() < 0.15);
+        assert_eq!(quiet_after(&[(TALK, 1.0), (HUSH, 2.5), (TALK, 0.3)]), 0.0);
+        assert!(quiet_after(&[(TALK, 1.0), (HUSH, 2.5), (TALK, 0.3), (HUSH, 1.0)]) < 1.1);
+    }
+
+    #[test]
+    fn quiet_counts_from_the_start_when_nobody_speaks() {
+        assert!(quiet_after(&[(HUSH, 3.1)]) > 3.0);
+    }
+
+    #[test]
+    fn a_click_does_not_restart_the_count() {
+        assert!(quiet_after(&[(HUSH, 1.1), (TALK, 0.07)].repeat(3)) > 3.0);
+        assert!(quiet_after(&[(TALK, 1.0), (HUSH, 2.0), (TALK, 0.07), (HUSH, 1.1)]) > 3.0);
+    }
+
+    #[test]
+    fn soft_arabic_is_speech() {
+        for lang in ["ar", "ar-EG"] {
+            assert_eq!(quiet_after_in(lang, &[(TALK, 1.0), (0.04, 0.5), (0.2, 5.0)]), 0.0);
+            assert!(quiet_after_in(lang, &[(0.2, 1.0), (0.03, 3.1)]) > 2.9);
+        }
+        assert!(quiet_after(&[(TALK, 1.0), (0.2, 5.0)]) > 4.0);
+    }
+
+    #[test]
+    fn a_word_that_fades_is_still_a_word() {
+        assert_eq!(quiet_after(&[(TALK, 1.0), (0.4, 3.0)]), 0.0);
     }
 
     #[test]

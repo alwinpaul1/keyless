@@ -192,14 +192,18 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
 
     // ---- A dictation ----
 
-    override fun onStart(): Boolean {
+    override fun onStart(held: Boolean): Boolean {
         if (state == State.NOTICE) settle()
         if (state != State.IDLE) return false
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             notice("Keyless needs the microphone", "Allow") { openApp() }
             return false
         }
-        val t = Speech.Take(Settings.words) { if (state == State.LISTENING) bubble.setPreview(it) }
+        val t = Speech.Take(
+            Settings.words,
+            onPreview = { if (state == State.LISTENING) bubble.setPreview(it) },
+            onPause = { if (!held) onDone() },
+        )
         val r = Recorder(
             this,
             onAudio = { Speech.feed(t, it) },
@@ -265,6 +269,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
                 inserter.copy(text)
                 return@end notice("Copied, paste it where you like")
             }
+            bubble.setPreview("")
             inserter.insert(text, r.lang, editor) { typed ->
                 if (running !== this) return@insert
                 if (typed) {

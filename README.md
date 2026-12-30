@@ -74,7 +74,7 @@ With only Docker installed, put `tool/dev` in front of a command to run it in a 
 
 ```bash
 flutter test                                                # screens
-cd android && ./gradlew :app:testDebugUnitTest              # text clean-up
+cd android && ./gradlew :app:testDebugUnitTest              # dictation, text clean-up
 cd native && cargo test --release                           # engine
 ```
 

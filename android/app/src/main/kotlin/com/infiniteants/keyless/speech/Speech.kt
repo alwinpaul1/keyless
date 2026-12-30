@@ -25,6 +25,9 @@ object Speech {
     private const val DETECT_AFTER = 4 * RATE
     private const val DETECT_BY = 8 * RATE
     private const val SURE = .8f
+    private const val PAUSE_SECONDS = 3f
+    private const val NO_NEW_WORDS_SECONDS = 1.5f
+    private const val BACKLOG = RATE / 4
 
     /** The model takes ~120 MB; it goes once nobody has dictated for this long. */
     private const val IDLE_MS = 5 * 60_000L
@@ -48,7 +51,7 @@ object Speech {
     }
 
     /** One recording, from the first tap to its text. Call from the main thread. */
-    class Take(val words: List<String>, val onPreview: (String) -> Unit) {
+    class Take(val words: List<String>, val onPreview: (String) -> Unit, val onPause: () -> Unit) {
         internal val candidates = Packs.usable()
         internal val live = Settings.livePreview
         internal var lang: String? = candidates.singleOrNull()
@@ -56,6 +59,9 @@ object Speech {
         internal var held = FloatArray(0) // audio waiting for its language
         internal var heldNext = DETECT_AFTER
         internal var samples = 0L
+        @Volatile internal var recorded = 0L
+        internal var latestWords = ""
+        internal var wordsAt = 0L
         internal var error: Throwable? = null
         internal var busyMs = 0L
         internal var shown = ""
@@ -138,6 +144,7 @@ object Speech {
     /** More audio. `pcm` belongs to the take from now on. */
     fun feed(t: Take, pcm: FloatArray) {
         if (t.over) return
+        t.recorded += pcm.size
         work.post {
             if (take !== t) return@post
             t.samples += pcm.size
@@ -160,6 +167,17 @@ object Speech {
             t.shown = s
             main.post { if (!t.over) t.onPreview(s) }
         }
+        if (s != t.latestWords) {
+            t.latestWords = s
+            t.wordsAt = t.samples
+        }
+        if (paused(t)) main.post { if (!t.over) t.onPause() }
+    }
+
+    private fun paused(t: Take): Boolean {
+        val upToDate = t.recorded - t.samples < BACKLOG
+        val noNewWords = t.samples - t.wordsAt >= NO_NEW_WORDS_SECONDS * RATE
+        return upToDate && noNewWords && Native.quiet(t.handle) >= PAUSE_SECONDS
     }
 
     /** Picks the language of the audio held so far and catches up on it. */

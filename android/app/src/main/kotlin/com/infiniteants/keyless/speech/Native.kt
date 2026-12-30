@@ -9,6 +9,7 @@ internal object Native {
     @JvmStatic external fun free(engine: Long)
     @JvmStatic external fun start(engine: Long, lang: String, words: Array<String>, beam: Int, live: Boolean): Long
     @JvmStatic external fun push(dictation: Long, pcm: FloatArray, n: Int): String
+    @JvmStatic external fun quiet(dictation: Long): Float
     @JvmStatic external fun finish(dictation: Long): String
     @JvmStatic external fun cancel(dictation: Long)
     @JvmStatic external fun loadDetector(model: String, vad: String, threads: Int): Long
