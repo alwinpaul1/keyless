@@ -77,6 +77,7 @@ class MainActivity : FlutterActivity() {
             "askMicrophone" -> askMicrophone(result)
             "openAccessibility" -> { openAccessibility(); result.success(null) }
             "openAppInfo" -> { startActivity(Intent(ACTION_APPLICATION_DETAILS_SETTINGS, me())); result.success(null) }
+            "openPrivacy" -> { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(PRIVACY))); result.success(null) }
             "openBattery" -> { openBattery(); result.success(null) }
             else -> result.notImplemented()
         }
@@ -141,5 +142,6 @@ class MainActivity : FlutterActivity() {
 
     private companion object {
         const val MIC = 1
+        const val PRIVACY = "https://www.anantdubey.com/privacy-policy"
     }
 }

@@ -168,6 +168,17 @@ void main() {
     expect(phone.settings['words'], isEmpty);
   });
 
+  testWidgets('settings link to the privacy policy', (t) async {
+    await open(t);
+    await t.tap(find.byTooltip('Settings'));
+    await t.pumpAndSettle();
+    await t.scrollUntilVisible(find.text('Privacy policy'), 200, scrollable: find.byType(Scrollable).first);
+    await t.ensureVisible(find.text('Privacy policy'));
+    await t.pumpAndSettle();
+    await t.tap(find.text('Privacy policy'));
+    expect(phone.calls, contains('openPrivacy'));
+  });
+
   testWidgets('nothing overflows with very large text', (t) async {
     phone.settings['setupDone'] = false;
     phone.status.updateAll((_, _) => false);

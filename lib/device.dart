@@ -146,6 +146,7 @@ class Device extends ChangeNotifier {
   Future<void> removePack(Pack p) => _calls.invokeMethod('removePack', p.id);
   Future<void> openAccessibility() => _calls.invokeMethod('openAccessibility');
   Future<void> openAppInfo() => _calls.invokeMethod('openAppInfo');
+  Future<void> openPrivacy() => _calls.invokeMethod('openPrivacy');
   Future<void> openBattery() => _calls.invokeMethod('openBattery');
   Future<void> askMicrophone() async {
     await _calls.invokeMethod<bool>('askMicrophone');

@@ -45,6 +45,7 @@ class SettingsScreen extends StatelessWidget {
             Panel(
               children: [
                 _Toggle('Keep recent dictations', 'The last 300, only on this phone', p.keepHistory, (v) => device.set('keepHistory', v)),
+                _Row('Privacy policy', 'Opens in your browser', onTap: device.openPrivacy),
               ],
             ),
             const Heading('About'),
