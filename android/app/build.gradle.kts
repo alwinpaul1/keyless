@@ -6,10 +6,17 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// The release key: made by tool/build on first use, never checked in.
+// The release key, never checked in. See README.md.
 val keys = Properties().apply {
     rootProject.file("key.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
+
+// The speech engine (native/engine), built with cargo for the processors Flutter builds for.
+val engineLibs = layout.buildDirectory.dir("engine").get().asFile
+val engineTargets = mapOf(
+    "android-arm64" to ("arm64-v8a" to "aarch64-linux-android"),
+    "android-x64" to ("x86_64" to "x86_64-linux-android"),
+).filterKeys { it in ((findProperty("target-platform") as String?)?.split(',') ?: listOf("android-arm64", "android-x64")) }
 
 android {
     namespace = "com.infiniteants.keyless"
@@ -44,6 +51,10 @@ android {
         }
     }
 
+    sourceSets.getByName("main").jniLibs.setSrcDirs(engineTargets.keys.map { engineLibs.resolve(it) })
+    // The speech engine is 64-bit only, so a 32-bit phone must not be offered the app.
+    packaging { jniLibs.excludes += "lib/armeabi-v7a/**" }
+
     // Already compressed; storing them as they are lets the app stream them out.
     androidResources { noCompress += "packed" }
 
@@ -63,6 +74,28 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+val buildEngine = tasks.register("buildEngine")
+for ((platform, names) in engineTargets) {
+    val (abi, target) = names
+    val cargo = tasks.register<Exec>("buildEngine-$abi") {
+        val native = rootProject.file("../native")
+        val out = native.resolve("target/android")
+        val windows = System.getProperty("os.name").startsWith("Windows")
+        val clang = android.ndkDirectory.resolve("toolchains/llvm/prebuilt").listFiles()!!.first { it.isDirectory }
+            .resolve(if (windows) "bin/clang.exe" else "bin/clang")
+        val env = "CARGO_TARGET_" + target.uppercase().replace('-', '_')
+        workingDir = native
+        environment(env + "_LINKER", clang.path)
+        environment(env + "_RUSTFLAGS", "-C link-arg=--target=${target}30 -C link-arg=-Wl,-z,max-page-size=16384")
+        // cargo itself knows when there is nothing to do.
+        commandLine("cargo", "build", "--release", "--lib", "--target", target, "--target-dir", out.path)
+        val lib = engineLibs.resolve("$platform/$abi/libkeyless_engine.so")
+        doLast { out.resolve("$target/release/libkeyless_engine.so").copyTo(lib, overwrite = true) }
+    }
+    buildEngine.configure { dependsOn(cargo) }
+}
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(buildEngine) }
 
 dependencies {
     testImplementation("junit:junit:4.13.2")

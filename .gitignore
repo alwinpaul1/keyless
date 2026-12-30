@@ -48,8 +48,8 @@ app.*.map.json
 .widget_preview/
 
 # Keyless
+/android/.kotlin/
 /native/target/
-/android/app/src/main/jniLibs/
 /android/key.properties
 /android/*.jks
 /dist/

@@ -48,25 +48,34 @@ model and the app you were typing in.
 
 ## Build
 
-Only Docker is needed. The first run builds the toolchain image (Flutter, Android SDK and NDK, Rust).
+You need Flutter 3.50 or newer, the Android SDK with its NDK, and [Rust](https://rustup.rs) with the Android targets:
 
 ```bash
-tool/build                          # dist/keyless.apk, for phones
-adb install -r dist/keyless.apk
+rustup target add aarch64-linux-android x86_64-linux-android
 ```
 
-`tool/build --x86` also builds for the emulator. `tool/dev <command>` runs anything in the toolchain, for example
-`tool/dev flutter analyze`.
+Then:
 
-The first build makes the signing key: `android/keyless.jks` and `android/key.properties`. They are not checked in. Keep
-them: without them, a new build can't update an installed app.
+```bash
+flutter build appbundle    # build/app/outputs/bundle/release/app-release.aab, for Google Play
+flutter build apk          # build/app/outputs/flutter-apk/app-release.apk, to install by hand
+```
+
+Gradle builds the speech engine with cargo as part of either one.
+
+Release builds are signed with `android/keyless.jks`, whose password is in `android/key.properties`
+(`storeFile=keyless.jks` and `password=...`). Neither is checked in. Keep a copy of both somewhere safe: updates must be
+signed with the same key. Without them, a release build is signed with the debug key, which Google Play refuses.
+
+With only Docker installed, put `tool/dev` in front of a command to run it in a ready-made toolchain, for example
+`tool/dev flutter build apk`.
 
 ## Tests
 
 ```bash
-tool/dev flutter test                                                  # screens
-tool/dev bash -c 'cd android && ./gradlew :app:testDebugUnitTest'    # text clean-up
-cd native && cargo test --release                                      # engine
+flutter test                                                # screens
+cd android && ./gradlew :app:testDebugUnitTest              # text clean-up
+cd native && cargo test --release                           # engine
 ```
 
 `native/engine/examples/eval.rs` measures accuracy over a list of recordings, `bench.rs` the cost on a device.
