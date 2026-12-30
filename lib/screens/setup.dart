@@ -88,10 +88,10 @@ class SetupSteps extends StatelessWidget {
           _Step(
             icon: Icons.battery_charging_full_rounded,
             title: 'Keep it running (optional)',
-            body: 'Some phones stop apps to save battery. This asks yours to leave Keyless on.',
+            body: 'Some phones stop apps to save battery. To leave Keyless on, find it in the list and choose "Don\'t optimise".',
             done: s.battery,
-            action: 'Allow',
-            onTap: device.askBattery,
+            action: 'Open settings',
+            onTap: device.openBattery,
           ),
       ],
     );

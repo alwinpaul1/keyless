@@ -1,7 +1,6 @@
 package com.infiniteants.keyless
 
 import android.Manifest
-import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
@@ -12,7 +11,7 @@ import android.os.Bundle
 import android.os.PowerManager
 import android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS
 import android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS
-import android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS
+import android.provider.Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS
 import android.provider.Settings.Secure
 import com.infiniteants.keyless.bubble.KeylessService
 import com.infiniteants.keyless.data.Bus
@@ -78,7 +77,7 @@ class MainActivity : FlutterActivity() {
             "askMicrophone" -> askMicrophone(result)
             "openAccessibility" -> { openAccessibility(); result.success(null) }
             "openAppInfo" -> { startActivity(Intent(ACTION_APPLICATION_DETAILS_SETTINGS, me())); result.success(null) }
-            "askBattery" -> { askBattery(); result.success(null) }
+            "openBattery" -> { openBattery(); result.success(null) }
             else -> result.notImplemented()
         }
     }
@@ -108,10 +107,10 @@ class MainActivity : FlutterActivity() {
         }
     }
 
-    @SuppressLint("BatteryLife")
-    private fun askBattery() {
+    /** Android's list of apps. Asking for the exemption directly needs a permission Google Play restricts. */
+    private fun openBattery() {
         try {
-            startActivity(Intent(ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, me()))
+            startActivity(Intent(ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
         } catch (_: ActivityNotFoundException) {
             startActivity(Intent(ACTION_APPLICATION_DETAILS_SETTINGS, me()))
         }
