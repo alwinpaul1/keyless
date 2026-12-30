@@ -118,7 +118,8 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
             addView(time)
             addView(done)
         }
-        card = LastLines(c).apply {
+        card = TextView(c).apply {
+            gravity = Gravity.BOTTOM
             setTextColor(Color.WHITE)
             background = fill(INK, 18f)
             maxLines = 4
@@ -402,14 +403,6 @@ class Bubble(private val service: AccessibilityService, private val listener: Li
                 }
             }
             return true
-        }
-    }
-
-    /** Shows the end of a text that is too long. */
-    private class LastLines(c: Context) : TextView(c) {
-        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
-            super.onLayout(changed, l, t, r, b)
-            layout?.let { scrollTo(0, maxOf(0, it.height - (b - t - paddingTop - paddingBottom))) }
         }
     }
 
