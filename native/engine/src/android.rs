@@ -1,4 +1,4 @@
-//! JNI for `dev.keyless.app.speech.Native`. Handles are boxed pointers; Kotlin calls everything from one thread and
+//! JNI for `com.infiniteants.keyless.speech.Native`. Handles are boxed pointers; Kotlin calls everything from one thread and
 //! frees each handle once.
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -87,12 +87,12 @@ fn pin_to_big_cores() -> usize {
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_pinThread(_: JNIEnv, _: JClass) -> jint {
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_pinThread(_: JNIEnv, _: JClass) -> jint {
     pin_to_big_cores() as jint
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_load(mut env: JNIEnv, _: JClass, asr: JString, vad: JString, para: JString, threads: jint) -> jlong {
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_load(mut env: JNIEnv, _: JClass, asr: JString, vad: JString, para: JString, threads: jint) -> jlong {
     guard(&mut env, 0, |env| {
         let (asr, vad) = (string(env, &asr)?, string(env, &vad)?);
         let para = if para.is_null() { None } else { Some(string(env, &para)?) };
@@ -101,12 +101,12 @@ pub extern "system" fn Java_dev_keyless_app_speech_Native_load(mut env: JNIEnv, 
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_free(_: JNIEnv, _: JClass, engine: jlong) {
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_free(_: JNIEnv, _: JClass, engine: jlong) {
     drop(unsafe { take::<Engine>(engine) })
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_start(
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_start(
     mut env: JNIEnv, _: JClass, engine: jlong, lang: JString, words: JObjectArray, beam: jint, live: jboolean,
 ) -> jlong {
     guard(&mut env, 0, |env| {
@@ -117,7 +117,7 @@ pub extern "system" fn Java_dev_keyless_app_speech_Native_start(
 
 /// Hears `n` samples; returns the preview text.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_push(mut env: JNIEnv, _: JClass, dictation: jlong, pcm: JFloatArray, n: jint) -> jstring {
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_push(mut env: JNIEnv, _: JClass, dictation: jlong, pcm: JFloatArray, n: jint) -> jstring {
     guard(&mut env, std::ptr::null_mut(), |env| {
         let pcm = floats(env, &pcm, n)?;
         let d = unsafe { at::<Dictation>(dictation) }?;
@@ -128,7 +128,7 @@ pub extern "system" fn Java_dev_keyless_app_speech_Native_push(mut env: JNIEnv, 
 
 /// Ends and frees the dictation; returns its text.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_finish(mut env: JNIEnv, _: JClass, dictation: jlong) -> jstring {
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_finish(mut env: JNIEnv, _: JClass, dictation: jlong) -> jstring {
     guard(&mut env, std::ptr::null_mut(), |env| {
         let d = unsafe { take::<Dictation>(dictation) }.ok_or("used after it was freed")?;
         out(env, &d.finish())
@@ -136,12 +136,12 @@ pub extern "system" fn Java_dev_keyless_app_speech_Native_finish(mut env: JNIEnv
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_cancel(_: JNIEnv, _: JClass, dictation: jlong) {
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_cancel(_: JNIEnv, _: JClass, dictation: jlong) {
     drop(unsafe { take::<Dictation>(dictation) })
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_loadDetector(mut env: JNIEnv, _: JClass, model: JString, vad: JString, threads: jint) -> jlong {
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_loadDetector(mut env: JNIEnv, _: JClass, model: JString, vad: JString, threads: jint) -> jlong {
     guard(&mut env, 0, |env| {
         let (model, vad) = (string(env, &model)?, string(env, &vad)?);
         Detector::load(&model, &vad, threads as usize).map(boxed)
@@ -149,13 +149,13 @@ pub extern "system" fn Java_dev_keyless_app_speech_Native_loadDetector(mut env: 
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_freeDetector(_: JNIEnv, _: JClass, detector: jlong) {
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_freeDetector(_: JNIEnv, _: JClass, detector: jlong) {
     drop(unsafe { take::<Detector>(detector) })
 }
 
 /// The spoken one of `candidates`, or null when nothing was said. Its probability goes to `p[0]`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_dev_keyless_app_speech_Native_detect(
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_detect(
     mut env: JNIEnv, _: JClass, detector: jlong, pcm: JFloatArray, n: jint, candidates: JObjectArray, p: JFloatArray,
 ) -> jobject {
     guard(&mut env, std::ptr::null_mut(), |env| {

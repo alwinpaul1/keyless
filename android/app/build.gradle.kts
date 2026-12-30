@@ -12,7 +12,7 @@ val keys = Properties().apply {
 }
 
 android {
-    namespace = "dev.keyless.app"
+    namespace = "com.infiniteants.keyless"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
@@ -22,7 +22,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "dev.keyless.app"
+        applicationId = "com.infiniteants.keyless"
         minSdk = 30
         targetSdk = flutter.targetSdkVersion
         // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
