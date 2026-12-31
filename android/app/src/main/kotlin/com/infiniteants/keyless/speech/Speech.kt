@@ -8,6 +8,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import com.infiniteants.keyless.data.Settings
+import java.lang.Character.UnicodeScript
 
 /**
  * Turns microphone audio into text. All of it happens on one thread of its own, in the order it was asked for, so
@@ -28,6 +29,9 @@ object Speech {
     private const val SHARE_MATTERS_UNTIL = 2.5f
     private const val ENOUGH_SHARE = .8f
     private const val ENOUGH_SHARE_FOR_A_WORD = .9f
+    private const val ENOUGH_LATIN_LETTERS = 8
+    private const val NEARLY_ALL = .8f
+    private val WRITE_ENGLISH_WORDS_IN_LATIN = setOf("hi", "mr")
     private const val SILENCE_KEPT = 2 * RATE
     private const val LONGEST_KEPT = 20 * RATE
     private const val PAUSE_SECONDS = 3f
@@ -86,6 +90,9 @@ object Speech {
         internal var samples = 0L
         @Volatile internal var recorded = 0L
         internal var latestWords = ""
+        internal var lettersBefore = 0
+        internal var ruledOut = emptySet<String>()
+        internal var wrongLetters = false
         internal var wordsAt = 0L
         internal var error: Throwable? = null
         internal var busyMs = 0L
@@ -177,6 +184,8 @@ object Speech {
         t.lang = lang
         t.speechBefore = 0f
         t.samplesHeard = 0
+        t.lettersBefore = 0
+        t.latestWords = ""
         t.handle = Native.start(engineFor(lang), lang, t.words.toTypedArray(), BEAM, t.live)
     }
 
@@ -205,20 +214,27 @@ object Speech {
     }
 
     private fun hear(t: Take, pcm: FloatArray) {
+        push(t, pcm)
+        show(t)
+        if (paused(t)) main.post { if (!t.over) t.onPause() }
+    }
+
+    private fun push(t: Take, pcm: FloatArray) {
         val at = SystemClock.elapsedRealtime()
         val s = Native.push(t.handle, pcm, pcm.size)
         t.busyMs += SystemClock.elapsedRealtime() - at
         t.samplesHeard += pcm.size
-        val all = Polish.join(t.parts.map { it.text to it.lang } + (s to t.lang))
-        if (t.known && all != t.shown) {
-            t.shown = all
-            main.post { if (!t.over) t.onPreview(all) }
-        }
         if (s != t.latestWords) {
             t.latestWords = s
             t.wordsAt = t.samples
         }
-        if (paused(t)) main.post { if (!t.over) t.onPause() }
+    }
+
+    private fun show(t: Take) {
+        val all = Polish.join(t.parts.map { it.text to it.lang } + (t.latestWords to t.lang))
+        if (!t.known || all == t.shown) return
+        t.shown = all
+        main.post { if (!t.over) t.onPreview(all) }
     }
 
     private fun paused(t: Take): Boolean {
@@ -240,6 +256,8 @@ object Speech {
 
     private fun nextSentence(t: Take) {
         t.speechBefore = Native.spoken(t.handle)
+        t.lettersBefore = t.latestWords.length
+        t.ruledOut = emptySet()
         t.sentence = FloatArray(0)
         t.asked = 0
         t.answer = null
@@ -257,7 +275,7 @@ object Speech {
         t.asked++
         val answer = identify(t)
         val sure = full || ended || t.asked == ASK_AT.size || (spoken >= SURE_AFTER && t.sureness >= SURE)
-        val enough = if (t.known && (!sure || spoken < ASK_AT[0])) 2 else 1
+        val enough = if (t.known && !t.wrongLetters && (!sure || spoken < ASK_AT[0])) 2 else 1
         t.known = true
         if (answer != null) {
             t.run = if (answer == t.answer) t.run + 1 else 1
@@ -270,15 +288,25 @@ object Speech {
 
     private fun identify(t: Take): String? = try {
         val p = FloatArray(2)
-        val answer = Native.detect(detector, t.sentence, t.sentence.size, t.candidates.toTypedArray(), t.lang, p)
+        t.wrongLetters = writesInLatinLetters(t)
+        val candidates = if (t.wrongLetters) t.candidates.filter(Packs::isInLatinLetters) else t.candidates - t.ruledOut
+        val answer = Native.detect(detector, t.sentence, t.sentence.size, candidates.toTypedArray(), t.lang, p)
         t.sureness = p[0]
         t.share = p[1]
         Log.i(TAG, "heard $answer (${p[0]}, ${p[1]} against ${t.lang})")
-        answer.takeIf { !t.known || p[1] >= ENOUGH_SHARE || spoken(t) >= SHARE_MATTERS_UNTIL }
+        answer.takeIf { !t.known || t.wrongLetters || p[1] >= ENOUGH_SHARE || spoken(t) >= SHARE_MATTERS_UNTIL }
     } catch (e: Throwable) {
         t.sureness = 0f
         Log.e(TAG, "cannot tell the language", e)
         null
+    }
+
+    private fun writesInLatinLetters(t: Take): Boolean {
+        val expected = Packs.isInLatinLetters(t.lang) || t.lang in WRITE_ENGLISH_WORDS_IN_LATIN
+        if (!t.live || expected || t.candidates.none(Packs::isInLatinLetters)) return false
+        val letters = t.latestWords.drop(t.lettersBefore).filter { it.isLetter() || Character.isAlphabetic(it.code) }
+        val latin = letters.count { UnicodeScript.of(it.code) == UnicodeScript.LATIN }
+        return latin >= ENOUGH_LATIN_LETTERS && latin > letters.length * NEARLY_ALL
     }
 
     private fun switch(t: Take, lang: String) {
@@ -288,7 +316,15 @@ object Speech {
         t.handle = 0
         if (t.speechBefore > 0f) keep(t, Native.finishAt(h, startsAt.toFloat() / RATE)) else Native.cancel(h)
         openFirst(t, listOf(lang, before))
-        hear(t, t.sentence)
+        push(t, t.sentence)
+        if (Packs.isInLatinLetters(before) && writesInLatinLetters(t)) {
+            t.ruledOut += t.lang
+            Native.cancel(t.handle)
+            t.handle = 0
+            openFirst(t, listOf(before, t.lang))
+            push(t, t.sentence)
+        }
+        show(t)
     }
 
     private fun keep(t: Take, text: String) {

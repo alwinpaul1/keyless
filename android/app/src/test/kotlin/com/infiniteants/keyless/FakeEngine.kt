@@ -20,15 +20,19 @@ class FakeEngine {
                 val sample = audio[i]
                 run = if (sample == last) run + 1 else 1
                 last = sample
-                if (sample != 0f && run % RATE == 1) out += if (languageOf(sample) == lang) lang else "?"
+                if (sample != 0f && run % RATE == 1) out += word(languageOf(sample))
             }
             return out.joinToString(" ")
         }
+
+        private fun word(spoken: String) = if (spoken == lang) WORDS.getValue(lang) else englishInOthers?.takeIf { spoken == "en" } ?: "?"
     }
 
     companion object {
         const val RATE = 16_000
-        private val LANGUAGES = listOf("en", "ru", "uk")
+        private val LANGUAGES = listOf("en", "ru", "uk", "hi")
+
+        val WORDS = mapOf("en" to "en", "ru" to "да", "uk" to "так", "hi" to "हाँ")
 
         fun voice(lang: String) = (LANGUAGES.indexOf(lang) + 1) / 100f
         fun softVoice(lang: String) = -voice(lang)
@@ -37,6 +41,7 @@ class FakeEngine {
         var missingPack: String? = null
         var allPacksMissing = false
         var detectorFails = false
+        var englishInOthers: String? = null
         var certainty = 1f
         var lead = 1f
         val misheardAs = ArrayDeque<String>()
@@ -50,6 +55,7 @@ class FakeEngine {
             missingPack = null
             allPacksMissing = false
             detectorFails = false
+            englishInOthers = null
             certainty = 1f
             lead = 1f
             misheardAs.clear()
@@ -95,7 +101,7 @@ class FakeEngine {
             p[0] = certainty
             p[1] = lead
             val heard = misheardAs.removeFirstOrNull() ?: languageOf(pcm.last { it != 0f })
-            return heard.takeIf { it in candidates } ?: current
+            return listOf(heard, current).firstOrNull { it in candidates } ?: candidates.first()
         }
     }
 }

@@ -57,7 +57,7 @@ abstract class DictationTest {
         return text
     }
 
-    protected fun words(lang: String, n: Int) = List(n) { lang }.joinToString(" ")
+    protected fun words(lang: String, n: Int) = List(n) { FakeEngine.WORDS.getValue(lang) }.joinToString(" ")
 
     protected fun whileThePhoneIsBusy(record: () -> Unit) {
         busy = true

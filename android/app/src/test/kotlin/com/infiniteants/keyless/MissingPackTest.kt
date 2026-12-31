@@ -40,6 +40,16 @@ class MissingPackTest : DictationTest() {
         assertNull(t.end())
     }
 
+    @Test fun aTakeGoesOnInTheOtherLanguageWhenTheFirstDoesNotLoadAgain() {
+        FakeEngine.englishInOthers = "something"
+        FakeEngine.misheardAs += List(99) { "ru" }
+        val t = take("en", "ru")
+        t.say("en", .5)
+        FakeEngine.missingPack = "en"
+        t.say("en", 2)
+        assertEquals("something something something", t.end())
+    }
+
     @Test fun theTextSoFarIsKeptWhenNoLanguageLoadsAnymore() {
         val t = take("en", "ru")
         t.say("en", 3)
