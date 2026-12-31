@@ -1,0 +1,118 @@
+name: release
+
+# Every push to main is tested, uploaded to Google Play and sent for review. See "Release" in README.md.
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', 'store/**', LICENSE]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      must_update:
+        description: Make people install this version before they go on using the app
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+env:
+  # The closed test. Change it to production once Google grants production access.
+  PLAY_TRACK: alpha
+  # The same versions as tool/Dockerfile.
+  FLUTTER_VERSION: 3.50.4
+  RUST_VERSION: 1.92.0
+  NDK_VERSION: 28.2.13676358
+
+jobs:
+  test-app:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null'
+      - run: flutter analyze
+      - run: flutter test
+      # Writes the Gradle wrapper and local.properties, which aren't checked in.
+      - run: flutter build apk --config-only
+      - run: ./gradlew :app:testDebugUnitTest --console=plain
+        working-directory: android
+
+  test-engine:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - run: rustup toolchain install "$RUST_VERSION" --profile minimal && rustup default "$RUST_VERSION"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          workspaces: native
+      - run: cargo test --release
+        working-directory: native
+
+  play:
+    needs: [test-app, test-engine]
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    # Two uploads at once would undo each other.
+    concurrency: play
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+      - uses: actions/setup-java@b6effb05e454b25005698d916606bdc6ffcbf961 # v5
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2
+        with:
+          flutter-version: ${{ env.FLUTTER_VERSION }}
+          cache: true
+      - uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
+      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --install "ndk;$NDK_VERSION" > /dev/null'
+      - run: >
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          -t aarch64-linux-android -t x86_64-linux-android && rustup default "$RUST_VERSION"
+
+      # Version code 1 was uploaded by hand, so CI starts at 2. The name is pubspec.yaml's first two numbers and the build.
+      - name: Number this build
+        run: |
+          BUILD=$(( GITHUB_RUN_NUMBER + 1 ))
+          MINOR=$(sed -nE 's/^version: ([0-9]+\.[0-9]+)\..*/\1/p' pubspec.yaml)
+          test -n "$MINOR"
+          echo "BUILD=$BUILD" >> "$GITHUB_ENV"
+          echo "VERSION=$MINOR.$BUILD" >> "$GITHUB_ENV"
+
+      - name: Build the signed app bundle
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYLESS_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYLESS_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64" && test -n "$KEYSTORE_PASSWORD"
+          echo "$KEYSTORE_BASE64" | base64 -d > android/keyless.jks
+          printf 'storeFile=keyless.jks\npassword=%s\n' "$KEYSTORE_PASSWORD" > android/key.properties
+          flutter build appbundle --build-name "$VERSION" --build-number "$BUILD"
+
+      - name: Upload to Google Play
+        uses: r0adkll/upload-google-play@e738b9dd8f2476ea806d921b64aacd24f34515a5 # v1.1.5
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.infiniteants.keyless
+          releaseFiles: build/app/outputs/bundle/release/app-release.aab
+          mappingFile: build/app/outputs/mapping/release/mapping.txt
+          track: ${{ env.PLAY_TRACK }}
+          status: completed
+          releaseName: ${{ env.VERSION }}
+          # The app requires an update at 4 or more (Updates.kt) and offers it below that.
+          inAppUpdatePriority: ${{ (inputs.must_update || contains(join(github.event.commits.*.message, ' '), '[must-update]')) && 5 || 2 }}
+
+      # The tag marks the commit each version came from.
+      - name: Tag the version
+        run: git tag "v$VERSION" && git push origin "v$VERSION"

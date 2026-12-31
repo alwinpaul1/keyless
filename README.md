@@ -80,6 +80,20 @@ cd native && cargo test --release                           # engine
 
 `native/engine/examples/eval.rs` measures accuracy over a list of recordings, `bench.rs` the cost on a device.
 
+## Release
+
+Every push to `main` is tested, built, uploaded to Google Play and sent for review by
+[`release.yml`](.github/workflows/release.yml). A push that changes only documentation or the store listing is not.
+
+- **Track.** `PLAY_TRACK` in the workflow: `alpha` is the closed test, `production` is everyone.
+- **Version.** `1.0.N`, where N is the build. For a new `1.1`, change the version in `pubspec.yaml`.
+- **Optional update** (the default). Google Play's update screen shows once when the app is opened, and can be closed.
+- **Required update.** Put `[must-update]` in the message of any commit in the push, or run the workflow by hand and tick
+  the box. Closing Play's update screen then closes the app. This can't be changed once a version is uploaded, and a
+  later version without it is optional again. The mic button keeps working either way.
+
+The repository secrets are `KEYLESS_KEYSTORE_BASE64`, `KEYLESS_KEYSTORE_PASSWORD` and `PLAY_SERVICE_ACCOUNT_JSON`.
+
 ## How it works
 
 | Part | Where |

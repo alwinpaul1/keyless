@@ -1,6 +1,7 @@
 name: keyless
 description: "Speak instead of typing, in any app. Offline."
 publish_to: 'none'
+# On Google Play the last number and the build number come from CI (.github/workflows/release.yml).
 version: 1.0.0+1
 
 environment:
