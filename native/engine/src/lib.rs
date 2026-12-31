@@ -52,8 +52,8 @@ impl Engine {
         let live = if live {
             let start = std::time::Instant::now();
             let clock: Box<dyn Fn() -> f64> = Box::new(move || start.elapsed().as_secs_f64());
-            // As cheap as it gets: this text is only looked at.
-            let mut s = Session::new(m, lang, Options { clock: Some(clock), beam: 1, low_cpu: true, ..Default::default() })?;
+            // Cheap while a sentence is open: this text is only looked at.
+            let mut s = Session::new(m, lang, Options { clock: Some(clock), beam, low_cpu: true, ..Default::default() })?;
             s.set_context_phrases(&words, WORD_SCORE);
             Some(s)
         } else {
@@ -179,7 +179,7 @@ impl Dictation {
 
     /// What has been heard so far, for display only.
     pub fn preview(&self) -> String {
-        if self.live.is_none() { text(&self.words) } else { text(self.shown.iter().chain(&self.open)) }
+        text(caption(&self.words, self.shown.iter().chain(&self.open)))
     }
 
     /// Ends the recording and returns the whole text.
@@ -216,6 +216,11 @@ impl Dictation {
 fn with_missed_ending<'a>(full: &'a [Word], live: &'a [Word]) -> impl Iterator<Item = &'a Word> {
     let from = full.last().map_or(0.0, |w| w.end + MISSED_AFTER);
     full.iter().chain(live.iter().filter(move |w| w.start >= from))
+}
+
+fn caption<'a>(full: &'a [Word], live: impl Iterator<Item = &'a Word>) -> impl Iterator<Item = &'a Word> {
+    let from = full.last().map_or(0.0, |w| w.end);
+    full.iter().chain(live.filter(move |w| w.start >= from))
 }
 
 fn text<'a>(words: impl IntoIterator<Item = &'a Word>) -> String {
@@ -350,5 +355,13 @@ mod tests {
         s.clear();
         append(&[w("你", false), w("好", true)], &mut s);
         assert_eq!(s, "你好");
+    }
+
+    #[test]
+    fn a_finished_sentence_is_corrected_while_the_next_one_is_spoken() {
+        let full = said(&[("Ask", 0.2), ("Nexdash.", 0.6)]);
+        let live = said(&[("Ask", 0.2), ("next", 0.5), ("dash.", 0.8), ("Then", 1.8), ("go", 2.1)]);
+        assert_eq!(text(caption(&full, live.iter())), "Ask Nexdash. Then go");
+        assert_eq!(text(caption(&[], live.iter())), "Ask next dash. Then go");
     }
 }
