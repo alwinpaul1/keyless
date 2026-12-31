@@ -98,5 +98,6 @@ for ((platform, names) in engineTargets) {
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn(buildEngine) }
 
 dependencies {
+    implementation("com.google.android.play:app-update:2.1.0")
     testImplementation("junit:junit:4.13.2")
 }

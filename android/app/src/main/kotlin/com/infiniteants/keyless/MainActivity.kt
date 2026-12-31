@@ -26,6 +26,7 @@ import io.flutter.plugin.common.MethodChannel
 
 /** Hosts the app's screens and answers their questions. */
 class MainActivity : FlutterActivity() {
+    private val updates by lazy { Updates(this) }
     private var micAnswer: MethodChannel.Result? = null
     private var events: EventChannel.EventSink? = null
     private val forward: (String, Any?) -> Unit = { what, value -> events?.success(mapOf("what" to what, "value" to value)) }
@@ -57,6 +58,21 @@ class MainActivity : FlutterActivity() {
         Bus.remove(forward)
         events = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        updates.onResume()
+    }
+
+    override fun onPause() {
+        updates.onPause()
+        super.onPause()
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        updates.onResult(requestCode, resultCode)
     }
 
     private fun answer(call: MethodCall, result: MethodChannel.Result) {

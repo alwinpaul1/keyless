@@ -44,6 +44,9 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     private lateinit var inserter: Inserter
     private var state = State.IDLE
 
+    /** In the middle of a dictation, which an update would cut off. */
+    val busy get() = state == State.LISTENING || state == State.WORKING
+
     /** The field being typed in, on Android 13+; null when there is none or it isn't known. */
     private var editor: EditorInfo? = null
 
