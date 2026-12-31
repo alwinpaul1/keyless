@@ -18,6 +18,7 @@ const SOFT_VOICE: (f32, f32) = (0.10, 0.06);
 const MIN_SPEECH: usize = SAMPLE_RATE as usize / 5;
 const ENDING: usize = SAMPLE_RATE as usize * 6 / 10;
 const MISSED_AFTER: f32 = 0.5;
+const SENTENCE_ENDS: [char; 9] = ['!', '?', '。', '！', '？', '।', '።', '։', '؟'];
 const BLIP_GAP: usize = SAMPLE_RATE as usize * 3 / 10;
 
 pub struct Engine {
@@ -226,7 +227,25 @@ fn caption<'a>(full: &'a [Word], live: impl Iterator<Item = &'a Word>) -> impl I
 fn text<'a>(words: impl IntoIterator<Item = &'a Word>) -> String {
     let mut out = String::new();
     append(words, &mut out);
-    out.trim().to_string()
+    without_stray_marks(out.trim())
+}
+
+fn without_stray_marks(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let (mut quoted, mut dropped) = (false, false);
+    for c in text.chars() {
+        let last = out.chars().next_back();
+        let after_end = last.is_some_and(|l| l == '.' || SENTENCE_ENDS.contains(&l));
+        let opens = c == '\'' && last.is_none_or(char::is_whitespace);
+        let stray_quote = c == '\'' && after_end && !quoted;
+        let second_stop = c == '.' && (dropped || last.is_some_and(|l| SENTENCE_ENDS.contains(&l)));
+        dropped = stray_quote;
+        if !stray_quote && !second_stop {
+            quoted = opens || (quoted && !(c == '\'' && after_end));
+            out.push(c);
+        }
+    }
+    out
 }
 
 /// Words with their spaces. A line break stands alone: no spaces around it.
@@ -363,5 +382,26 @@ mod tests {
         let live = said(&[("Ask", 0.2), ("next", 0.5), ("dash.", 0.8), ("Then", 1.8), ("go", 2.1)]);
         assert_eq!(text(caption(&full, live.iter())), "Ask Nexdash. Then go");
         assert_eq!(text(caption(&[], live.iter())), "Ask next dash. Then go");
+    }
+
+    #[test]
+    fn stray_marks_after_a_sentence_are_dropped() {
+        for (heard, written) in [
+            ("അവസാനിച്ചു.'", "അവസാനിച്ചു."),
+            ("അവസാനിച്ചു.'.", "അവസാനിച്ചു."),
+            ("ఉంది.' అది కూడా.'.", "ఉంది. అది కూడా."),
+            ("しやすくなります。.", "しやすくなります。"),
+            ("አሉ።.", "አሉ።"),
+            ("փողոցները։.", "փողոցները։"),
+        ] {
+            assert_eq!(text(&said(&[(heard, 0.2)])), written);
+        }
+    }
+
+    #[test]
+    fn marks_that_belong_to_the_text_stay() {
+        for written in ["He said 'go.' Then left.", "'Go!' 'No.'", "the dogs' bowl. It's 5 o'clock.", "Wait...", "v1.2.3", "Really?!"] {
+            assert_eq!(text(&said(&[(written, 0.2)])), written);
+        }
     }
 }
