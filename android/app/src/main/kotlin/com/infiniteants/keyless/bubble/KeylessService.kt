@@ -28,6 +28,7 @@ import com.infiniteants.keyless.MainActivity
 import com.infiniteants.keyless.data.Bus
 import com.infiniteants.keyless.data.History
 import com.infiniteants.keyless.data.Settings
+import com.infiniteants.keyless.speech.Corrections
 import com.infiniteants.keyless.speech.Recorder
 import com.infiniteants.keyless.speech.Speech
 
@@ -35,7 +36,8 @@ import com.infiniteants.keyless.speech.Speech
  * Watches for the keyboard, shows the bubble above it, and runs a dictation from tap to text.
  *
  * It is an accessibility service because that is what lets an app see other apps' keyboard, draw over them, and type
- * into them. It looks only at the keyboard's window and at the kind of field being typed in.
+ * into them. It looks only at the keyboard's window, at the kind of field being typed in, and at edits to the text it
+ * just typed.
  */
 class KeylessService : AccessibilityService(), Bubble.Listener {
     private enum class State { IDLE, LISTENING, WORKING, NOTICE }
@@ -43,6 +45,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var bubble: Bubble
     private lateinit var inserter: Inserter
+    private lateinit var learner: Learner
     private var state = State.IDLE
 
     /** In the middle of a dictation, which an update would cut off. */
@@ -83,6 +86,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     override fun onServiceConnected() {
         bubble = Bubble(this, this)
         inserter = Inserter(this)
+        learner = Learner(::hearEdits)
         running = this
         registerReceiver(screen, IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
@@ -111,6 +115,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         main.removeCallbacksAndMessages(null)
         bubble.close()
         inserter.close()
+        learner.close()
         Bus.remove(changed)
         unregisterReceiver(screen)
         Bus.send("service")
@@ -118,7 +123,17 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
 
     override fun onInterrupt() {}
 
-    override fun onAccessibilityEvent(event: AccessibilityEvent) = lookSoon()
+    override fun onAccessibilityEvent(event: AccessibilityEvent) {
+        if (event.eventType != AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED) return lookSoon()
+        if (!learner.watching || event.isPassword) return
+        val field = event.source ?: return
+        learner.saw(field, if (field.isShowingHintText) "" else event.text.joinToString(""))
+    }
+
+    private fun hearEdits(on: Boolean) {
+        val edits = AccessibilityEvent.TYPE_VIEW_TEXT_CHANGED
+        serviceInfo = serviceInfo?.apply { eventTypes = if (on) eventTypes or edits else eventTypes and edits.inv() } ?: return
+    }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
@@ -142,6 +157,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     private fun look(ended: Boolean) {
         if (running !== this) return
         val topNow = keyboardTop()
+        if (learner.watching && (topNow == null || !mayType())) learner.finish()
         val top = topNow?.let { finalTop(it, ended) }
         val seen = getSystemService(PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val show = top != null && Settings.enabled && seen && mayType()
@@ -218,9 +234,12 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
             notice("Keyless needs the microphone", "Allow") { openApp() }
             return false
         }
+        learner.finish()
+        val fixes = Settings.fixes
+        val active = Corrections.active(fixes)
         val t = Speech.Take(
-            Settings.words,
-            onPreview = { if (state == State.LISTENING) bubble.setPreview(it) },
+            (Settings.words + fixes.filter { it.isLikely }.map { it.meant }).distinct(),
+            onPreview = { if (state == State.LISTENING) bubble.setPreview(Corrections.apply(it, active)) },
             onPause = { if (!held) onDone() },
         )
         val r = Recorder(
@@ -277,7 +296,8 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         Speech.end(t) { r ->
             if (running !== this) return@end
             if (r == null) return@end notice("Something went wrong. Try again.")
-            val text = r.clean(Settings.removeFillers)
+            val said = r.clean(Settings.removeFillers)
+            val text = Corrections.apply(said, Corrections.active(Settings.fixes))
             if (text.isEmpty()) {
                 return@end notice(if (silenced) "Another app was using the microphone" else if (loudest == 0f) "The microphone was silent" else "Didn't catch that")
             }
@@ -289,12 +309,15 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
                 return@end notice("Copied, paste it where you like")
             }
             bubble.setPreview("")
+            learner.expect(said)
             inserter.insert(text, r.lang, editor) { typed ->
                 if (running !== this) return@insert
-                if (typed) {
+                if (typed != null) {
+                    learner.typed(typed)
                     bubble.typed()
                     settle()
                 } else {
+                    learner.finish()
                     inserter.copy(text)
                     notice("Copied, long-press to paste")
                 }
