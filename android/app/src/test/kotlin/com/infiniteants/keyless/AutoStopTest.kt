@@ -2,6 +2,7 @@ package com.infiniteants.keyless
 
 import android.Manifest
 import android.app.Application
+import android.app.KeyguardManager
 import android.content.ClipboardManager
 import android.os.Looper
 import com.infiniteants.keyless.bubble.KeylessService
@@ -9,9 +10,11 @@ import com.infiniteants.keyless.data.History
 import com.infiniteants.keyless.data.Settings
 import com.infiniteants.keyless.speech.Packs
 import com.infiniteants.keyless.speech.Speech
+import java.io.File
 import kotlin.math.roundToInt
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -86,6 +89,32 @@ class AutoStopTest {
         waitUntil("the text") { written() != null }
         assertTrue(written()!!.startsWith("en", ignoreCase = true))
         assertEquals("live words left on the card", emptyList<String>(), liveWords())
+    }
+
+    @Test fun theShortcutDictatesWithTheKeyboardClosedAndCopiesTheText() {
+        service.onShortcut()
+        sayAWordAndGoQuiet()
+        waitUntil("the text") { written() != null }
+        assertTrue(overlays(service).flatMap { texts(it) }.any { it.text.toString() == "Copied, paste it where you like" })
+    }
+
+    @Test fun switchingKeylessOnBringsTheShortcut() {
+        val flags = Regex("accessibilityFlags=\"([^\"]*)\"").find(File("src/main/res/xml/accessibility_service.xml").readText())!!.groupValues[1]
+        assertTrue(flags.split('|').contains("flagRequestAccessibilityButton"))
+    }
+
+    @Test fun theShortcutUsedAgainEndsTheTake() {
+        service.onShortcut()
+        waitUntil("live words") { liveWords().size == 1 }
+        service.onShortcut()
+        waitUntil("the text") { written() != null }
+        assertFalse(service.busy)
+    }
+
+    @Test fun theShortcutDoesNothingOnTheLockScreen() {
+        shadowOf(service.getSystemService(KeyguardManager::class.java)).setKeyguardLocked(true)
+        service.onShortcut()
+        assertFalse(service.busy)
     }
 
     @Test fun aTappedTakeEndsWhenNothingIsSaid() {

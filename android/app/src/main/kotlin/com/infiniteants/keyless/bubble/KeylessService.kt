@@ -1,6 +1,7 @@
 package com.infiniteants.keyless.bubble
 
 import android.Manifest
+import android.accessibilityservice.AccessibilityButtonController
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.InputMethod
 import android.app.KeyguardManager
@@ -75,6 +76,10 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
     }
     private val changed: (String, Any?) -> Unit = { what, _ -> if (what == "settings" && state == State.IDLE) lookSoon() }
 
+    private val shortcut = object : AccessibilityButtonController.AccessibilityButtonCallback() {
+        override fun onClicked(controller: AccessibilityButtonController) = onShortcut()
+    }
+
     private val screen = object : BroadcastReceiver() {
         override fun onReceive(c: Context, i: Intent) {
             // Nobody can see a recording go on behind a dark screen.
@@ -93,6 +98,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
             addAction(Intent.ACTION_SCREEN_ON)
             addAction(Intent.ACTION_USER_PRESENT)
         })
+        accessibilityButtonController.registerAccessibilityButtonCallback(shortcut)
         Bus.add(changed)
         Bus.send("service")
         lookSoon()
@@ -117,6 +123,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         inserter.close()
         learner.close()
         Bus.remove(changed)
+        accessibilityButtonController.unregisterAccessibilityButtonCallback(shortcut)
         unregisterReceiver(screen)
         Bus.send("service")
     }
@@ -159,7 +166,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         val topNow = keyboardTop()
         if (learner.watching && (topNow == null || !mayType())) learner.finish()
         val top = topNow?.let { finalTop(it, ended) }
-        val seen = getSystemService(PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
+        val seen = unlocked()
         val show = top != null && Settings.enabled && seen && mayType()
         if (state == State.IDLE && !show) {
             if (seen) bubble.hide() else bubble.close()
@@ -169,6 +176,9 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         if (!bubble.showing) Speech.warm()
         bubble.idle()
     }
+
+    private fun unlocked() =
+        getSystemService(PowerManager::class.java).isInteractive && !getSystemService(KeyguardManager::class.java).isKeyguardLocked
 
     private fun finalTop(top: Int, ended: Boolean): Int? {
         val screen = getSystemService(WindowManager::class.java).currentWindowMetrics.bounds.height()
@@ -213,6 +223,9 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
             s.lookSoon()
         }
     }
+
+    private fun inTextBox(): Boolean =
+        keyboardTop() != null || findFocus(AccessibilityNodeInfo.FOCUS_INPUT)?.isEditable == true || (editor?.inputType ?: 0) != 0
 
     /** The app in front, for the history and to notice that the person went elsewhere. */
     private fun appInFront(): String? =
@@ -272,6 +285,18 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
         return true
     }
 
+    fun onShortcut() {
+        when (state) {
+            State.LISTENING -> onDone()
+            State.WORKING -> {}
+            State.IDLE, State.NOTICE -> when {
+                !unlocked() -> {}
+                !mayType() -> notice("Keyless stays away from this field")
+                else -> onStart(held = false)
+            }
+        }
+    }
+
     override fun onCancel() {
         if (state != State.LISTENING) return
         abandon()
@@ -304,11 +329,11 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
             val now = appInFront()
             if (Settings.keepHistory) History.add(text, nameOf(startedIn ?: now), r.lang, r.seconds)
             val moved = startedIn != null && now != null && now != startedIn
-            if (moved || !mayType()) {
+            bubble.setPreview("")
+            if (moved || !mayType() || !inTextBox()) {
                 inserter.copy(text)
                 return@end notice("Copied, paste it where you like")
             }
-            bubble.setPreview("")
             learner.expect(said)
             inserter.insert(text, r.lang, editor) { typed ->
                 if (running !== this) return@insert
