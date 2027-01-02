@@ -20,6 +20,8 @@ const ENDING: usize = SAMPLE_RATE as usize * 6 / 10;
 const MISSED_AFTER: f32 = 0.5;
 const SENTENCE_ENDS: [char; 9] = ['!', '?', '。', '！', '？', '।', '።', '։', '؟'];
 const BLIP_GAP: usize = SAMPLE_RATE as usize * 3 / 10;
+const REDO_EVERY: usize = SAMPLE_RATE as usize * 6 / 10;
+const REST: usize = SAMPLE_RATE as usize * 3 / 10;
 
 pub struct Engine {
     models: Arc<Models>,
@@ -50,6 +52,17 @@ impl Engine {
         let words: Vec<&str> = words.iter().map(|w| w.trim()).filter(|w| !w.is_empty()).take(MAX_WORDS).collect();
         let mut full = Transcription::new(m, lang, beam)?;
         full.set_context_phrases(&words, WORD_SCORE);
+        let careful = Careful {
+            models: m,
+            lang: lang.to_string(),
+            words: words.iter().map(|w| w.to_string()).collect(),
+            beam,
+            audio: Vec::new(),
+            from: 0,
+            due: REDO_EVERY,
+            covered: 0,
+            draft: Vec::new(),
+        };
         let live = if live {
             let start = std::time::Instant::now();
             let clock: Box<dyn Fn() -> f64 + Send> = Box::new(move || start.elapsed().as_secs_f64());
@@ -61,6 +74,7 @@ impl Engine {
             None
         };
         Ok(Dictation {
+            careful: live.is_some().then_some(careful),
             full,
             live,
             words: Vec::new(),
@@ -77,6 +91,7 @@ impl Engine {
 /// One recording. `full` writes the text that is kept, sentence by sentence while the person is still speaking, so
 /// little is left to do at the end. `live` only feeds the preview.
 pub struct Dictation {
+    careful: Option<Careful>,
     full: Transcription<'static>,
     live: Option<Session<'static>>,
     words: Vec<Word>,
@@ -86,6 +101,59 @@ pub struct Dictation {
     pause: Pause,
     vad: Arc<Vad>,
     _models: Arc<Models>,
+}
+
+struct Careful {
+    models: &'static Models,
+    lang: String,
+    words: Vec<String>,
+    beam: usize,
+    audio: Vec<f32>,
+    from: usize,
+    due: usize,
+    covered: usize,
+    draft: Vec<Word>,
+}
+
+impl Careful {
+    fn hear(&mut self, pcm: &[f32], finished: &[Word], quiet: usize) {
+        self.audio.extend_from_slice(pcm);
+        let done = finished.last().map_or(0.0, |w| w.end);
+        self.draft.retain(|w| w.start >= done);
+        let from = ((done * SAMPLE_RATE as f32) as usize).min(self.from + self.audio.len());
+        if from > self.from {
+            self.audio.drain(..from - self.from);
+            self.from = from;
+        }
+        let heard = self.from + self.audio.len();
+        let resting = quiet >= REST && self.covered < heard.saturating_sub(quiet) + REST;
+        if heard < self.due && !resting {
+            return;
+        }
+        let began = std::time::Instant::now();
+        self.decode(done);
+        self.covered = heard;
+        let cost = (began.elapsed().as_secs_f64() * SAMPLE_RATE as f64) as usize;
+        self.due = heard + REDO_EVERY.max(cost * 4);
+    }
+
+    fn decode(&mut self, done: f32) {
+        let Ok(mut again) = Transcription::new(self.models, &self.lang, self.beam) else { return };
+        let words: Vec<&str> = self.words.iter().map(String::as_str).collect();
+        again.set_context_phrases(&words, WORD_SCORE);
+        again.push(&self.audio);
+        again.push(&[0.0; ENDING]);
+        again.finish();
+        let offset = self.from as f32 / SAMPLE_RATE as f32;
+        self.draft.clear();
+        while let Some(ws) = again.next() {
+            self.draft.extend(ws.into_iter().map(|mut w| {
+                w.start += offset;
+                w.end += offset;
+                w
+            }).filter(|w| w.start >= done));
+        }
+    }
 }
 
 fn voice_levels(lang: &str) -> (f32, f32) {
@@ -159,6 +227,9 @@ impl Dictation {
             let events = s.push(pcm);
             self.show(events);
         }
+        if let Some(careful) = &mut self.careful {
+            careful.hear(pcm, &self.words, self.pause.quiet);
+        }
     }
 
     fn show(&mut self, events: Vec<Event>) {
@@ -180,7 +251,10 @@ impl Dictation {
 
     /// What has been heard so far, for display only.
     pub fn preview(&self) -> String {
-        text(caption(&self.words, self.shown.iter().chain(&self.open)))
+        let draft = self.careful.as_ref().map_or(&[][..], |c| &c.draft);
+        let sure: Vec<Word> = self.words.iter().chain(draft).cloned().collect();
+        let covered = self.careful.as_ref().map_or(0.0, |c| c.covered as f32 / SAMPLE_RATE as f32);
+        text(caption(&sure, self.shown.iter().chain(&self.open).filter(|w| w.start >= covered)))
     }
 
     /// Ends the recording and returns the whole text.

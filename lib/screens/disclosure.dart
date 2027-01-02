@@ -53,6 +53,11 @@ class DisclosureScreen extends StatelessWidget {
                         'Only what you dictated, after you tap the mic button and talk.',
                       ),
                       _Use(
+                        Icons.spellcheck_rounded,
+                        'Looks again at what it typed',
+                        'To learn the words you correct, until you send the text or close the keyboard.',
+                      ),
+                      _Use(
                         Icons.apps_rounded,
                         'Sees which app you are typing in',
                         'To show its name beside your recent dictations. You can switch those off in Settings.',
