@@ -52,7 +52,7 @@ impl Engine {
         full.set_context_phrases(&words, WORD_SCORE);
         let live = if live {
             let start = std::time::Instant::now();
-            let clock: Box<dyn Fn() -> f64> = Box::new(move || start.elapsed().as_secs_f64());
+            let clock: Box<dyn Fn() -> f64 + Send> = Box::new(move || start.elapsed().as_secs_f64());
             // Cheap while a sentence is open: this text is only looked at.
             let mut s = Session::new(m, lang, Options { clock: Some(clock), beam, low_cpu: true, ..Default::default() })?;
             s.set_context_phrases(&words, WORD_SCORE);
