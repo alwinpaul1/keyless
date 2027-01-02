@@ -41,6 +41,8 @@ class FakeEngine {
         var missingPack: String? = null
         var allPacksMissing = false
         var detectorFails = false
+        var grammarFails = false
+        var grammarFix: Pair<String, String>? = null
         var englishInOthers: String? = null
         var certainty = 1f
         var lead = 1f
@@ -55,6 +57,8 @@ class FakeEngine {
             missingPack = null
             allPacksMissing = false
             detectorFails = false
+            grammarFails = false
+            grammarFix = null
             englishInOthers = null
             certainty = 1f
             lead = 1f
@@ -68,6 +72,11 @@ class FakeEngine {
         @JvmStatic @Implementation fun pinThread() = 1
         @JvmStatic @Implementation fun load(asr: String, vad: String, para: String?, threads: Int) = 1L
         @JvmStatic @Implementation fun free(engine: Long) = Unit
+        @JvmStatic @Implementation fun grammar(text: String): String {
+            check(!grammarFails) { "no grammar" }
+            return grammarFix?.let { text.replace(it.first, it.second) } ?: text
+        }
+
         @JvmStatic @Implementation fun loadDetector(model: String, vad: String, threads: Int) = 2L
         @JvmStatic @Implementation fun freeDetector(detector: Long) = Unit
 

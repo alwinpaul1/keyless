@@ -7,6 +7,7 @@ use tinyasr::{Event, Models, Options, SAMPLE_RATE, Session, Transcription, Vad, 
 
 #[cfg(target_os = "android")]
 mod android;
+pub mod grammar;
 
 /// How strongly the user's own words are preferred (tinyasr's default is 1.3).
 const WORD_SCORE: f32 = 1.5;

@@ -190,3 +190,11 @@ pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_detect(
         }
     })
 }
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_infiniteants_keyless_speech_Native_grammar(mut env: JNIEnv, _: JClass, text: JString) -> jstring {
+    guard(&mut env, std::ptr::null_mut(), |env| {
+        let text = string(env, &text)?;
+        out(env, &crate::grammar::fix(&text))
+    })
+}

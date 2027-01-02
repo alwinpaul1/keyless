@@ -91,6 +91,7 @@ class Learner(private val watch: (Boolean) -> Unit) {
         val undone = applied.filter { it.heard.equals(c.meant, ignoreCase = true) }
         if (undone.isNotEmpty()) return fixes - undone.toSet()
         if (applied.isNotEmpty()) return applied.map { it.copy(meant = c.meant, times = it.times + 1) } + (fixes - applied.toSet())
+        if (!Corrections.contains(said, c.heard)) return fixes
         val known = fixes.firstOrNull { it.heard.equals(c.heard, ignoreCase = true) }
         val times = 1 + (known?.takeIf { it.meant == c.meant }?.times ?: 0)
         return listOf(Fix(c.heard, c.meant, times, texts.count { Corrections.contains(it, c.heard) })) + (fixes - setOfNotNull(known))

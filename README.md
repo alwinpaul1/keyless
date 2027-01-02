@@ -10,6 +10,7 @@ talk, tap done, and the text is typed where the cursor is. Everything runs on th
 
 - **Private.** Your voice never leaves the phone. The internet is used only to download languages.
 - **Works in the keyboard you already have.** Tap the button, or hold it while you talk. Drag it wherever you like.
+- **Fixes small grammar mistakes** in English, on the phone, with [Harper](https://github.com/Automattic/harper).
 - **Works with the keyboard closed too.** Switching Keyless on also gives you Android's accessibility shortcut: swipe up
   with two fingers, or press the button Android shows, and talk. Outside a text box, the words are copied.
 - **75 languages.** English is built in; others are about 30 MB each. Choose several and Keyless tells them apart.
@@ -123,5 +124,5 @@ The repository secrets are `KEYLESS_KEYSTORE_BASE64`, `KEYLESS_KEYSTORE_PASSWORD
 
 ## Licence
 
-Keyless is under the [MIT licence](LICENSE). It includes TinyASR and its models (Apache-2.0), Silero VAD (MIT) and
+Keyless is under the [MIT licence](LICENSE). It includes TinyASR and its models (Apache-2.0), Harper (Apache-2.0), Silero VAD (MIT) and
 Instrument Sans (SIL OFL 1.1).

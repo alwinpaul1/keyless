@@ -43,10 +43,12 @@ object Speech {
     /** The model takes ~120 MB; it goes once nobody has dictated for this long. */
     private const val IDLE_MS = 5 * 60_000L
 
-    class Part(val text: String, val lang: String)
+    class Part(val text: String, val lang: String, val heard: String = text)
 
     class Result(val parts: List<Part>, val seconds: Float) {
         val lang get() = parts.first().lang
+
+        fun heard(removeFillers: Boolean) = Polish.join(parts.map { Polish.clean(it.heard, it.lang, removeFillers) to it.lang })
 
         fun clean(removeFillers: Boolean) = Polish.join(parts.map { Polish.clean(it.text, it.lang, removeFillers) to it.lang })
     }
@@ -90,6 +92,8 @@ object Speech {
         internal var samples = 0L
         @Volatile internal var recorded = 0L
         internal var latestWords = ""
+        internal var checkedWords = ""
+        internal var fixedWords = ""
         internal var lettersBefore = 0
         internal var ruledOut = emptySet<String>()
         internal var wrongLetters = false
@@ -116,7 +120,11 @@ object Speech {
     fun warm() {
         work.post {
             try {
-                if (take == null) engineFor(guess(Packs.usable()))
+                if (take == null) {
+                    val lang = guess(Packs.usable())
+                    engineFor(lang)
+                    grammar("Ready to go.", lang)
+                }
             } catch (e: Throwable) {
                 Log.e(TAG, "cannot load the model", e)
             }
@@ -231,10 +239,25 @@ object Speech {
     }
 
     private fun show(t: Take) {
-        val all = Polish.join(t.parts.map { it.text to it.lang } + (t.latestWords to t.lang))
+        val all = Polish.join(t.parts.map { it.text to it.lang } + (liveWords(t) to t.lang))
         if (!t.known || all == t.shown) return
         t.shown = all
         main.post { if (!t.over) t.onPreview(all) }
+    }
+
+    private fun liveWords(t: Take): String {
+        if (t.latestWords != t.checkedWords) {
+            t.checkedWords = t.latestWords
+            t.fixedWords = grammar(t.latestWords, t.lang)
+        }
+        return t.fixedWords
+    }
+
+    private fun grammar(text: String, lang: String) = try {
+        if (lang == "en") Native.grammar(text) else text
+    } catch (e: Throwable) {
+        Log.e(TAG, "cannot check the grammar", e)
+        text
     }
 
     private fun paused(t: Take): Boolean {
@@ -328,7 +351,7 @@ object Speech {
     }
 
     private fun keep(t: Take, text: String) {
-        if (text.isNotBlank()) t.parts += Part(text, t.lang)
+        if (text.isNotBlank()) t.parts += Part(grammar(text, t.lang), t.lang, text)
     }
 
     private fun settle(t: Take) {

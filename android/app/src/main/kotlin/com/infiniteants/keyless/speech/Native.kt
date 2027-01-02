@@ -14,6 +14,7 @@ internal object Native {
     @JvmStatic external fun finish(dictation: Long): String
     @JvmStatic external fun finishAt(dictation: Long, seconds: Float): String
     @JvmStatic external fun cancel(dictation: Long)
+    @JvmStatic external fun grammar(text: String): String
     @JvmStatic external fun loadDetector(model: String, vad: String, threads: Int): Long
     @JvmStatic external fun freeDetector(detector: Long)
     @JvmStatic external fun detect(detector: Long, pcm: FloatArray, n: Int, candidates: Array<String>, current: String, p: FloatArray): String?

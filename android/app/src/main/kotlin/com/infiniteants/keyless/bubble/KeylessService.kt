@@ -334,7 +334,7 @@ class KeylessService : AccessibilityService(), Bubble.Listener {
                 inserter.copy(text)
                 return@end notice("Copied, paste it where you like")
             }
-            learner.expect(said)
+            learner.expect(r.heard(Settings.removeFillers))
             inserter.insert(text, r.lang, editor) { typed ->
                 if (running !== this) return@insert
                 if (typed != null) {
